@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>버섯 사진 위험도 체크</title>
+<meta name="description" content="버섯 사진을 올리면 AI가 독버섯과 비슷한지 참고용으로 알려줘요. 먹어도 된다는 판정은 하지 않아요.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@600;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#e6eae3; --panel:#f6f8f3; --ink:#1a231b; --muted:#5a665b; --line:#c3cbc0;
+    --danger:#a8231b; --danger-bg:#f7e1de; --warn:#8a5a00; --warn-bg:#f6ead0; --accent:#2f4a35;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg);color:var(--ink);font:400 16px/1.65 "Noto Sans KR",system-ui,sans-serif;padding:0 16px 56px}
+  main{max-width:640px;margin:0 auto}
+  h1{font:800 clamp(28px,6vw,40px)/1.25 "Noto Serif KR",serif;margin:36px 0 8px;letter-spacing:-.02em}
+  .lead{color:var(--muted);margin:0 0 20px}
+  .notice{border:2px solid var(--danger);background:var(--danger-bg);padding:14px 16px;border-radius:4px;margin-bottom:24px}
+  .notice strong{color:var(--danger)}
+  .notice ul{margin:8px 0 0;padding-left:20px}
+  .drop{display:block;border:2px dashed var(--accent);background:var(--panel);border-radius:4px;padding:32px 16px;text-align:center;cursor:pointer}
+  .drop:focus-within,.drop:hover{background:#fff}
+  .drop input{position:absolute;opacity:0;width:1px;height:1px}
+  .drop b{display:block;font-size:18px}
+  .drop span{color:var(--muted);font-size:14px}
+  #stage{display:none;margin-top:20px}
+  #preview{width:100%;max-height:360px;object-fit:contain;background:#000;border-radius:4px;display:block}
+  #status{margin:14px 0;color:var(--muted);font-size:14px}
+  progress{width:100%;height:8px;accent-color:var(--accent)}
+  .verdict{padding:16px;border-radius:4px;border-left:8px solid;margin-top:12px}
+  .verdict h2{font:800 22px/1.35 "Noto Serif KR",serif;margin:0 0 6px}
+  .verdict p{margin:0}
+  .v-danger{background:var(--danger-bg);border-color:var(--danger)}
+  .v-danger h2{color:var(--danger)}
+  .v-unknown{background:var(--warn-bg);border-color:var(--warn)}
+  .v-unknown h2{color:var(--warn)}
+  .cands{list-style:none;margin:18px 0 0;padding:0}
+  .cands li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:10px 0;border-top:1px solid var(--line)}
+  .cands .name{font-weight:500}
+  .tag{font-size:12px;font-weight:700;border-radius:3px;padding:1px 7px;margin-left:8px;vertical-align:1px}
+  .tag.t{background:var(--danger);color:#fff}
+  .tag.n{background:var(--line);color:var(--ink)}
+  .bar{grid-column:1/-1;height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--accent)}
+  .bar i.t{background:var(--danger)}
+  .small{font-size:13px;color:var(--muted);margin-top:28px}
+  button.reset{margin-top:16px;font:inherit;padding:10px 16px;border:1.5px solid var(--accent);background:transparent;color:var(--accent);border-radius:4px;cursor:pointer}
+  button.reset:focus-visible,.drop:focus-within{outline:3px solid #1d5fd1;outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+  <h1>버섯 사진 위험도 체크</h1>
+  <p class="lead">사진을 올리면 AI가 독버섯과 닮았는지 참고용으로 알려줘요.</p>
+
+  <div class="notice" role="note">
+    <strong>이 앱은 “먹어도 된다”고 알려주지 않아요.</strong>
+    <ul>
+      <li>야생 버섯은 전문가가 직접 확인하기 전에는 절대 먹지 마세요.</li>
+      <li>AI는 틀릴 수 있고, 독버섯과 식용버섯은 겉모습이 거의 같은 경우가 많아요.</li>
+      <li>먹은 뒤 구토·복통·어지러움이 생기면 바로 119에 연락하고, 먹고 남은 버섯을 병원에 가져가세요.</li>
+    </ul>
+  </div>
+
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept="image/*">
+    <b>버섯 사진 선택하기</b>
+    <span>갓, 줄기, 밑동이 한 장에 잘 보이는 사진이 좋아요</span>
+  </label>
+
+  <section id="stage" aria-live="polite">
+    <img id="preview" alt="업로드한 버섯 사진">
+    <div id="status"></div>
+    <progress id="prog" max="100" value="0" hidden></progress>
+    <div id="result"></div>
+    <button class="reset" id="reset" type="button" hidden>다른 사진 선택하기</button>
+  </section>
+
+  <p class="small">사진은 내 기기 안에서만 분석되고 서버로 전송되지 않아요. 첫 실행 때는 AI 모델(약 150MB)을 내려받느라 시간이 걸릴 수 있어요. 이 앱의 분석은 일반 이미지-문장 모델로 비슷한 후보를 고르는 방식이라 정확한 종 식별 도구가 아니에요.</p>
+</main>
+
+<script type="module">
+import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.3";
+env.allowLocalModels = false;
+
+// toxic: true = 독버섯 후보. 식용종은 비교용 후보일 뿐이며 "안전"을 의미하지 않음.
+const CANDIDATES = [
+  { ko:"알광대버섯",        toxic:true,  p:"a photo of a death cap mushroom, Amanita phalloides" },
+  { ko:"독우산광대버섯",    toxic:true,  p:"a photo of a destroying angel mushroom, white Amanita virosa" },
+  { ko:"광대버섯(파리버섯)",toxic:true,  p:"a photo of a fly agaric mushroom with red cap and white spots" },
+  { ko:"마귀광대버섯",      toxic:true,  p:"a photo of a panther cap mushroom, Amanita pantherina" },
+  { ko:"화경솔밭버섯",      toxic:true,  p:"a photo of a jack-o'-lantern mushroom, Omphalotus, orange cluster" },
+  { ko:"노란다발",          toxic:true,  p:"a photo of sulphur tuft mushrooms, Hypholoma fasciculare" },
+  { ko:"붉은사슴뿔버섯",    toxic:true,  p:"a photo of a red finger-like coral fungus, poison fire coral" },
+  { ko:"느타리",            toxic:false, p:"a photo of oyster mushrooms" },
+  { ko:"표고",              toxic:false, p:"a photo of shiitake mushrooms" },
+  { ko:"양송이",            toxic:false, p:"a photo of button mushrooms, Agaricus bisporus" },
+  { ko:"팽이버섯",          toxic:false, p:"a photo of enoki mushrooms" },
+  { ko:"송이",              toxic:false, p:"a photo of matsutake mushroom" },
+  { ko:"싸리버섯류",        toxic:false, p:"a photo of coral mushroom, Ramaria" },
+  { ko:"그물버섯류",        toxic:false, p:"a photo of a bolete mushroom, porcini" },
+  { ko:"버섯이 아닌 사진",  toxic:false, nonMushroom:true, p:"a photo of something that is not a mushroom" },
+];
+
+const $ = id => document.getElementById(id);
+const file = $("file"), stage = $("stage"), preview = $("preview"),
+      statusEl = $("status"), prog = $("prog"), result = $("result"), reset = $("reset");
+
+let classifier = null;
+async function getModel(){
+  if (classifier) return classifier;
+  prog.hidden = false;
+  statusEl.textContent = "AI 모델을 불러오는 중이에요…";
+  classifier = await pipeline("zero-shot-image-classification", "Xenova/clip-vit-base-patch32", {
+    progress_callback: d => { if (d.status === "progress" && d.progress) prog.value = d.progress; }
+  });
+  prog.hidden = true;
+  return classifier;
+}
+
+const pct = n => Math.round(n * 100);
+const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function render(scores){
+  const rows = CANDIDATES.map(c => ({ ...c, score: scores.find(s => s.label === c.p)?.score ?? 0 }))
+                         .sort((a,b) => b.score - a.score);
+  const top = rows[0];
+  const toxicSum = rows.filter(r => r.toxic).reduce((a,r) => a + r.score, 0);
+
+  let html;
+  if (top.nonMushroom && top.score > 0.5){
+    html = `<div class="verdict v-unknown"><h2>버섯 사진이 아닌 것 같아요</h2><p>버섯이 크게 나오도록 다시 찍어 올려 주세요.</p></div>`;
+  } else if (toxicSum >= 0.35 || top.toxic){
+    html = `<div class="verdict v-danger"><h2>독버섯과 닮았어요. 절대 먹지 마세요.</h2><p>독버섯 후보와의 유사도 합계가 ${pct(toxicSum)}%예요.</p></div>`;
+  } else {
+    html = `<div class="verdict v-unknown"><h2>판별할 수 없어요. 먹지 마세요.</h2><p>독버섯 유사도는 낮게 나왔지만, 그것이 안전하다는 뜻은 아니에요. 식용버섯과 똑같이 생긴 독버섯이 많아요.</p></div>`;
+  }
+
+  html += `<ul class="cands">` + rows.filter(r => !r.nonMushroom).slice(0,3).map(r => `
+    <li><span class="name">${esc(r.ko)}<span class="tag ${r.toxic?'t':'n'}">${r.toxic?'독':'식용종과 유사'}</span></span>
+    <span>${pct(r.score)}%</span><div class="bar"><i class="${r.toxic?'t':''}" style="width:${pct(r.score)}%"></i></div></li>`).join("") + `</ul>`;
+  result.innerHTML = html;
+}
+
+file.addEventListener("change", async () => {
+  const f = file.files[0];
+  if (!f) return;
+  const url = URL.createObjectURL(f);
+  preview.src = url;
+  stage.style.display = "block";
+  result.innerHTML = "";
+  reset.hidden = true;
+  $("drop").style.display = "none";
+  try{
+    const clf = await getModel();
+    statusEl.textContent = "사진을 분석하는 중이에요…";
+    const out = await clf(url, CANDIDATES.map(c => c.p), { hypothesis_template: "{}" });
+    statusEl.textContent = "분석이 끝났어요. 결과는 참고용이에요.";
+    render(out);
+  }catch(e){
+    console.error(e);
+    statusEl.textContent = "분석에 실패했어요. 인터넷 연결을 확인하고 다른 사진으로 다시 시도해 주세요.";
+    prog.hidden = true;
+  }
+  reset.hidden = false;
+});
+
+reset.addEventListener("click", () => {
+  file.value = ""; stage.style.display = "none"; $("drop").style.display = "block";
+  result.innerHTML = ""; statusEl.textContent = "";
+});
+</script>
+</body>
+</html>
